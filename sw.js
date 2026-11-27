@@ -1,5 +1,5 @@
 // Bump VERSION whenever the app files change so phones pick up the update.
-const VERSION = 'life-v1.1';
+const VERSION = 'life-v1.2';
 const FILES = ['./', 'index.html', 'manifest.json', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {

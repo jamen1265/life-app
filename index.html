@@ -74,10 +74,11 @@ input[type=date].field{min-height:48px}
 .btn+.btn{margin-top:8px}
 .budget-row{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
 .budget-row:last-child{border-bottom:0}
-.budget-row span{flex:1}
+.budget-row>span:first-child{flex:1}
+.bucket-sel{background:none;border:0;color:var(--muted);font-size:13px;padding:2px 0;margin-top:2px;-webkit-appearance:none;outline:none}
 .budget-row input{width:110px;margin:0;text-align:right}
 .budget-row .x{background:none;border:0;color:var(--muted);font-size:20px;padding:0 4px}
-.toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--accent);color:var(--accent-ink);
+.toast{max-width:90vw;text-align:center;position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--accent);color:var(--accent-ink);
   padding:10px 16px;border-radius:99px;font-weight:600;font-size:14px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
 .hidden{display:none!important}
@@ -117,12 +118,27 @@ const DEFAULT = {
   tx: [],
   expenseCats: ['Food','Gas','Car','Shopping','Clothes','Subscriptions','Fun','Bills','Gym','Saving / Investing','Business','Other'],
   incomeCats: ['Paycheck','Side hustle','Gift','Other'],
-  budgets: {}
+  budgets: {},
+  plan: { pct: {bills:60, invest:15, save:10, spend:15}, map: {} }
 };
+const BUCKETS = [
+  {k:'bills', name:'Bills & needs', icon:'🧾', goal:false},
+  {k:'invest', name:'Invest', icon:'📈', goal:true},
+  {k:'save', name:'Save', icon:'🛟', goal:true},
+  {k:'spend', name:'Spend', icon:'🎉', goal:false}
+];
+const DEFAULT_BUCKET = {
+  Rent:'bills', Bills:'bills', Gas:'bills', Car:'bills', Food:'bills', Gym:'bills', Business:'bills',
+  'Meal prep':'bills', 'Ubers/Gas':'bills', 'Car insurance':'bills', 'Accident payment':'bills', 'Dad (Sent)':'bills',
+  Claude:'bills', Shopify:'bills',
+  'Saving / Investing':'invest', Investment:'invest',
+  'Savings (College)':'save', 'Savings (Emergency)':'save'
+};
+const bucketOf = c => (S.plan.map && S.plan.map[c]) || DEFAULT_BUCKET[c] || 'spend';
 const clone = o => JSON.parse(JSON.stringify(o));
 let S = load();
 function load(){
-  try{ const s = JSON.parse(localStorage.getItem(KEY)); if(s && Array.isArray(s.tx)) return Object.assign(clone(DEFAULT), s); }catch(e){}
+  try{ const s = JSON.parse(localStorage.getItem(KEY)); if(s && Array.isArray(s.tx)){ const m=Object.assign(clone(DEFAULT), s); m.plan=Object.assign(clone(DEFAULT.plan), s.plan||{}); return m; } }catch(e){}
   return clone(DEFAULT);
 }
 function save(){ localStorage.setItem(KEY, JSON.stringify(S)); }
@@ -142,7 +158,7 @@ const ymKey = () => cur.y + '-' + pad(cur.m+1);
 const monthTx = () => S.tx.filter(t => t.date.startsWith(ymKey()));
 const icon = c => ICONS[c] || c.slice(0,1).toUpperCase();
 
-function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),1600); }
+function toast(msg,ms=1600){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),ms); }
 
 function monthNav(){
   return `<div class="month"><button onclick="shift(-1)">‹</button><span>${MONTHS[cur.m]} ${cur.y}</span><button onclick="shift(1)">›</button></div>`;
@@ -156,6 +172,23 @@ function txRow(t){
     <div class="dot">${icon(t.category)}</div>
     <div class="info"><div>${esc(t.note || t.category)}</div><div class="small muted">${esc(t.category)} · ${d.toLocaleDateString('en-US',{month:'short',day:'numeric'})}</div></div>
     <div class="amt ${t.type==='income'?'good':''}">${sign}${money(t.amount)}</div></div>`;
+}
+
+function planHtml(income, byCat){
+  if(!(income>0)) return '';
+  const spent={bills:0,invest:0,save:0,spend:0};
+  for(const c in byCat) spent[bucketOf(c)]+=byCat[c];
+  const P=S.plan.pct;
+  const rows=BUCKETS.map(b=>{
+    const target=income*(+P[b.k]||0)/100, s=spent[b.k], pct=target?s/target:(s?1:0);
+    let color, sub;
+    if(b.goal){ color = pct>=1?'var(--good)':'var(--warn)'; sub = s>=target?'Goal hit ✓':money0(target-s)+' to go'; }
+    else { color = pct>1?'var(--bad)':pct>.85?'var(--warn)':'var(--good)'; sub = s>target?money0(s-target)+' over':money0(target-s)+' left'; }
+    return `<div class="cat"><div class="row"><span>${b.icon}&nbsp; ${b.name} <span class="muted small">${P[b.k]}%</span></span><span>${money0(s)} <span class="muted">/ ${money0(target)}</span></span></div>
+      <div class="bar"><i style="width:${Math.min(100,pct*100)}%;background:${color}"></i></div>
+      <div class="small muted" style="margin-top:5px">${sub}</div></div>`;
+  }).join('');
+  return `<h2>Your ${P.bills}/${P.invest}/${P.save}/${P.spend} plan</h2><div class="card">${rows}</div>`;
 }
 
 function renderHome(){
@@ -198,6 +231,7 @@ function renderHome(){
     <div class="card"><div class="stat-label">Left this month</div>
       <div class="big ${left<0?'bad':''}">${money(left)}</div>
       <div class="small muted">${money(income)} in · ${money(spent)} out</div></div>
+    ${planHtml(income, byCat)}
     ${allowance}
     <h2>Where it's going</h2>
     <div class="card">${catHtml || '<div class="empty">No spending yet this month.<br>Tap + to log something.</div>'}</div>
@@ -220,10 +254,18 @@ function renderHistory(){
 
 function renderBudgets(){
   const total = Object.values(S.budgets).reduce((a,b)=>a+(+b||0),0);
-  const rows = S.expenseCats.map(c=>`<div class="budget-row"><span>${icon(c)}&nbsp; ${esc(c)}</span>
+  const opts = c => BUCKETS.map(b=>`<option value="${b.k}" ${bucketOf(c)===b.k?'selected':''}>${b.icon} ${b.name}</option>`).join('');
+  const rows = S.expenseCats.map(c=>`<div class="budget-row"><span><div>${icon(c)}&nbsp; ${esc(c)}</div>
+    <select class="bucket-sel" data-bcat="${esc(c)}">${opts(c)}</select></span>
     <input class="field" inputmode="decimal" placeholder="$0" value="${S.budgets[c]||''}" data-cat="${esc(c)}">
     <button class="x" onclick="removeCat('${esc(c).replace(/'/g,"\\'")}')">×</button></div>`).join('');
+  const P=S.plan.pct;
+  const planRows = BUCKETS.map(b=>`<div class="budget-row"><span>${b.icon}&nbsp; ${b.name}</span>
+    <input class="field" inputmode="numeric" value="${P[b.k]}" data-pct="${b.k}" style="width:70px"><span style="flex:none">%</span></div>`).join('');
   return `<h1>Budgets</h1>
+    <h2>Paycheck plan</h2>
+    <div class="card">${planRows}<div class="small" id="pctMsg" style="margin-top:8px"></div></div>
+    <h2>Category limits</h2>
     <div class="card"><div class="stat-label">Monthly budget total</div><div class="stat-val" id="btotal">${money(total)}</div>
     <div class="small muted">Set how much you're allowed to spend per category each month. Leave blank for no limit.</div></div>
     <div class="card">${rows}</div>
@@ -241,7 +283,7 @@ function renderMore(){
       <input type="file" id="importFile" accept="application/json,.json" class="hidden" onchange="importData(this)"></div>
     <h2>Danger zone</h2>
     <div class="card"><button class="btn danger" onclick="resetAll()">Erase all data</button></div>
-    <div class="small muted" style="text-align:center;margin-top:20px">Life v1.1 · ${S.tx.length} entries</div>`;
+    <div class="small muted" style="text-align:center;margin-top:20px">Life v1.2 · ${S.tx.length} entries</div>`;
 }
 
 function render(){
@@ -255,6 +297,18 @@ function render(){
       save();
       $('#btotal').textContent = money(Object.values(S.budgets).reduce((a,b)=>a+(+b||0),0));
     }));
+    v.querySelectorAll('select[data-bcat]').forEach(sel=>sel.addEventListener('change',()=>{
+      S.plan.map[sel.dataset.bcat]=sel.value; save(); toast('Moved to '+BUCKETS.find(b=>b.k===sel.value).name);
+    }));
+    const checkPct=()=>{
+      const vals={}; v.querySelectorAll('input[data-pct]').forEach(i=>vals[i.dataset.pct]=Math.max(0,parseInt(i.value)||0));
+      const sum=Object.values(vals).reduce((a,b)=>a+b,0);
+      const msg=$('#pctMsg');
+      if(sum===100){ S.plan.pct=vals; save(); msg.textContent='Adds up to 100% ✓'; msg.className='small good'; }
+      else { msg.textContent=`Adds up to ${sum}%: needs to be exactly 100% to save`; msg.className='small warn'; }
+    };
+    v.querySelectorAll('input[data-pct]').forEach(i=>i.addEventListener('input',checkPct));
+    checkPct();
   }
 }
 document.querySelectorAll('nav [data-tab]').forEach(b=>b.onclick=()=>{ tab=b.dataset.tab; render(); window.scrollTo(0,0); });
@@ -304,7 +358,10 @@ $('#saveTx').onclick = ()=>{
   if(editing) Object.assign(editing, data);
   else S.tx.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6), created:Date.now(), ...data});
   save(); closeSheet(); render();
-  toast(editing ? 'Updated' : (sType==='income' ? 'Income logged 💵' : 'Expense logged'));
+  if(!editing && sType==='income'){
+    const P=S.plan.pct, f=k=>money0(amount*P[k]/100);
+    toast(`💵 Split it: ${f('bills')} bills · ${f('invest')} invest · ${f('save')} save · ${f('spend')} spend`, 5000);
+  } else toast(editing ? 'Updated' : 'Expense logged');
 };
 $('#delTx').onclick = ()=>{
   if(!editing || !confirm('Delete this entry?')) return;
