@@ -231,7 +231,7 @@ function renderHome(){
     <div class="card"><div class="stat-label">Left this month</div>
       <div class="big ${left<0?'bad':''}">${money(left)}</div>
       <div class="small muted">${money(income)} in · ${money(spent)} out</div></div>
-    ${planHtml(income, byCat)}
+    ${planHtml(tx.filter(t=>t.type==='income'&&t.category!=='From savings').reduce((a,t)=>a+t.amount,0), byCat)}
     ${allowance}
     <h2>Where it's going</h2>
     <div class="card">${catHtml || '<div class="empty">No spending yet this month.<br>Tap + to log something.</div>'}</div>
