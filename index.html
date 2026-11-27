@@ -109,7 +109,10 @@ input[type=date].field{min-height:48px}
 <script>
 const KEY = 'life-app-v1';
 const ICONS = {Rent:'🏠',Food:'🍔',Gas:'⛽',Car:'🚗',Shopping:'🛍️',Clothes:'👕',Subscriptions:'📱',Fun:'🎉',Bills:'💡',
-  Gym:'💪','Saving / Investing':'📈',Business:'💼',Other:'•',Paycheck:'💵','Side hustle':'🔁',Gift:'🎁'};
+  Gym:'💪','Saving / Investing':'📈',Business:'💼',Other:'•',Paycheck:'💵','Side hustle':'🔁',Gift:'🎁',
+  Snacks:'🍫','Meal prep':'🥗','Ubers/Gas':'⛽','Car insurance':'🚗','Accident payment':'🚨','Dad (Sent)':'👨',Claude:'🤖',Shopify:'🛒',
+  'Savings (College)':'🎓','Savings (Emergency)':'🛟',Investment:'📈','Other expense':'•','W check 1':'💵','W check 2':'💵',
+  'Money from previous month':'↪️','Ma (Received)':'👩','Dad (Received)':'👨'};
 const DEFAULT = {
   tx: [],
   expenseCats: ['Food','Gas','Car','Shopping','Clothes','Subscriptions','Fun','Bills','Gym','Saving / Investing','Business','Other'],
@@ -232,11 +235,13 @@ function renderMore(){
     <h2>Backup</h2>
     <div class="card"><div class="small muted" style="margin-bottom:12px">Your data only lives on this phone. Export a backup every couple weeks and save it to Files or iCloud.</div>
       <button class="btn" onclick="exportData()">Export backup</button>
-      <button class="btn ghost" onclick="$('#importFile').click()">Restore from backup</button>
+      <button class="btn ghost" onclick="$('#importFile').click()">Import / restore from file</button>
+      <textarea class="field" id="pasteBox" placeholder="…or paste import data here" style="height:80px;margin-top:10px;resize:vertical;font-size:13px"></textarea>
+      <button class="btn ghost" onclick="importText($('#pasteBox').value)">Import pasted data</button>
       <input type="file" id="importFile" accept="application/json,.json" class="hidden" onchange="importData(this)"></div>
     <h2>Danger zone</h2>
     <div class="card"><button class="btn danger" onclick="resetAll()">Erase all data</button></div>
-    <div class="small muted" style="text-align:center;margin-top:20px">Life v1 · ${S.tx.length} entries</div>`;
+    <div class="small muted" style="text-align:center;margin-top:20px">Life v1.1 · ${S.tx.length} entries</div>`;
 }
 
 function render(){
@@ -316,14 +321,20 @@ async function exportData(){
   }
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.click();
 }
+function importText(txt){
+  let d; try{ d=JSON.parse(txt); if(!Array.isArray(d.tx)) throw 0; }catch(e){ toast("That isn't valid import data"); return; }
+  const have=new Set(S.tx.map(t=>t.id));
+  const fresh=d.tx.filter(t=>t&&t.id&&!have.has(t.id)&&t.amount>0&&/^\d{4}-\d{2}-\d{2}$/.test(t.date));
+  if(!confirm(`Add ${fresh.length} new entries${d.tx.length-fresh.length?` (${d.tx.length-fresh.length} already in the app, skipped)`:''}? Nothing gets deleted.`)) return;
+  for(const k of ['expenseCats','incomeCats']) (d[k]||[]).forEach(c=>{ if(!S[k].includes(c)) S[k].push(c); });
+  fresh.forEach(t=>{ const tt=t.type==='income'?'incomeCats':'expenseCats'; if(!S[tt].includes(t.category)) S[tt].push(t.category); });
+  S.tx.push(...fresh);
+  if(d.budgets) for(const c in d.budgets) if(!(c in S.budgets)) S.budgets[c]=d.budgets[c];
+  save(); render(); toast(`Imported ${fresh.length} entries`);
+}
 function importData(input){
   const f=input.files[0]; if(!f) return;
-  f.text().then(txt=>{
-    const d=JSON.parse(txt);
-    if(!Array.isArray(d.tx)) throw 0;
-    if(!confirm(`Restore ${d.tx.length} entries? This replaces what's on this phone.`)) return;
-    S = Object.assign(clone(DEFAULT), d); save(); render(); toast('Restored');
-  }).catch(()=>toast("That file isn't a valid backup"));
+  f.text().then(importText);
   input.value='';
 }
 function resetAll(){
