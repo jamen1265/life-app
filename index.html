@@ -113,7 +113,7 @@ const ICONS = {Rent:'🏠',Food:'🍔',Gas:'⛽',Car:'🚗',Shopping:'🛍️',C
   Gym:'💪','Saving / Investing':'📈',Business:'💼',Other:'•',Paycheck:'💵','Side hustle':'🔁',Gift:'🎁',
   Snacks:'🍫','Meal prep':'🥗','Ubers/Gas':'⛽','Car insurance':'🚗','Accident payment':'🚨','Dad (Sent)':'👨',Claude:'🤖',Shopify:'🛒',
   'Savings (College)':'🎓','Savings (Emergency)':'🛟',Investment:'📈','Other expense':'•','W check 1':'💵','W check 2':'💵',
-  'Money from previous month':'↪️','Debt payment':'🧾','From savings':'🛟','Cash App':'💸','Ma (Received)':'👩','Dad (Received)':'👨'};
+  'Money from previous month':'↪️','Debt payment':'🧾','Personal / School':'🎒','From savings':'🛟','Cash App':'💸','Ma (Received)':'👩','Dad (Received)':'👨'};
 const DEFAULT = {
   tx: [],
   expenseCats: ['Food','Gas','Car','Shopping','Clothes','Subscriptions','Fun','Bills','Gym','Saving / Investing','Business','Other'],
@@ -131,7 +131,7 @@ const BUCKETS = [
 const DEFAULT_BUCKET = {
   Rent:'bills', Bills:'bills', Gas:'bills', Car:'bills', Food:'bills', Gym:'bills', Business:'bills',
   'Meal prep':'bills', 'Ubers/Gas':'bills', 'Car insurance':'bills', 'Accident payment':'bills', 'Dad (Sent)':'bills',
-  Claude:'bills', Shopify:'bills', 'Debt payment':'bills',
+  Claude:'bills', Shopify:'bills', 'Debt payment':'bills', 'Personal / School':'bills',
   'Saving / Investing':'invest', Investment:'invest',
   'Savings (College)':'save', 'Savings (Emergency)':'save'
 };
@@ -208,7 +208,8 @@ function renderHome(){
   if (isCurrent && totalBudget>0){
     const daysInMonth = new Date(cur.y,cur.m+1,0).getDate();
     const daysLeft = daysInMonth - now.getDate() + 1;
-    const remaining = totalBudget - spent;
+    const spendOnly = tx.filter(t=>t.type==='expense' && !['save','invest'].includes(bucketOf(t.category))).reduce((a,t)=>a+t.amount,0);
+    const remaining = totalBudget - spendOnly;
     allowance = `<div class="card"><div class="stat-label">You can spend per day</div>
       <div class="stat-val ${remaining<0?'bad':''}">${remaining<0?'Over budget':money(remaining/daysLeft)}</div>
       <div class="small muted">${remaining<0?money(-remaining)+' over':money(remaining)+' left'} in budget · ${daysLeft} day${daysLeft>1?'s':''} left</div></div>`;
@@ -332,7 +333,7 @@ function renderMore(){
       <input type="file" id="importFile" accept="application/json,.json" class="hidden" onchange="importData(this)"></div>
     <h2>Danger zone</h2>
     <div class="card"><button class="btn danger" onclick="resetAll()">Erase all data</button></div>
-    <div class="small muted" style="text-align:center;margin-top:20px">Life v1.4 · ${S.tx.length} entries</div>`;
+    <div class="small muted" style="text-align:center;margin-top:20px">Life v1.5 · ${S.tx.length} entries</div>`;
 }
 
 function render(){
@@ -428,15 +429,27 @@ async function exportData(){
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.click();
 }
 function importText(txt){
-  let d; try{ d=JSON.parse(txt); if(!Array.isArray(d.tx)) throw 0; }catch(e){ toast("That isn't valid import data"); return; }
+  let d; try{ d=JSON.parse(txt); if(!d || typeof d!=='object') throw 0; }catch(e){ toast("That isn't valid import data"); return; }
+  const tx=Array.isArray(d.tx)?d.tx:[];
   const have=new Set(S.tx.map(t=>t.id));
-  const fresh=d.tx.filter(t=>t&&t.id&&!have.has(t.id)&&t.amount>0&&/^\d{4}-\d{2}-\d{2}$/.test(t.date));
-  if(!confirm(`Add ${fresh.length} new entries${d.tx.length-fresh.length?` (${d.tx.length-fresh.length} already in the app, skipped)`:''}? Nothing gets deleted.`)) return;
+  const fresh=tx.filter(t=>t&&t.id&&!have.has(t.id)&&t.amount>0&&/^\d{4}-\d{2}-\d{2}$/.test(t.date));
+  const pct=d.plan&&d.plan.pct, pctOk=pct&&['bills','invest','save','spend'].every(k=>Number.isFinite(+pct[k]))&&['bills','invest','save','spend'].reduce((a,k)=>a+(+pct[k]),0)===100;
+  const parts=[];
+  if(tx.length) parts.push(`add ${fresh.length} new entries${tx.length-fresh.length?` (${tx.length-fresh.length} already here, skipped)`:''}`);
+  if(pctOk) parts.push(`set your plan to ${pct.bills}/${pct.invest}/${pct.save}/${pct.spend}`);
+  if(d.setBudgets) parts.push(`set ${Object.keys(d.setBudgets).length} budget limits`);
+  if(d.removeCats&&d.removeCats.length) parts.push(`remove ${d.removeCats.length} unused categories`);
+  if(!parts.length) return toast('Nothing to import');
+  if(!confirm('This will '+parts.join(', ')+'. Your past entries are kept. Continue?')) return;
   for(const k of ['expenseCats','incomeCats']) (d[k]||[]).forEach(c=>{ if(!S[k].includes(c)) S[k].push(c); });
   fresh.forEach(t=>{ const tt=t.type==='income'?'incomeCats':'expenseCats'; if(!S[tt].includes(t.category)) S[tt].push(t.category); });
   S.tx.push(...fresh);
   if(d.budgets) for(const c in d.budgets) if(!(c in S.budgets)) S.budgets[c]=d.budgets[c];
-  save(); render(); toast(`Imported ${fresh.length} entries`);
+  if(pctOk) S.plan.pct={bills:+pct.bills,invest:+pct.invest,save:+pct.save,spend:+pct.spend};
+  if(d.plan&&d.plan.map) Object.assign(S.plan.map, d.plan.map);
+  if(d.removeCats) d.removeCats.forEach(c=>{ S.expenseCats=S.expenseCats.filter(x=>x!==c); delete S.budgets[c]; });
+  if(d.setBudgets) for(const c in d.setBudgets){ const v=+d.setBudgets[c]; if(v>0) S.budgets[c]=v; else delete S.budgets[c]; }
+  save(); render(); toast('Done ✓');
 }
 function importData(input){
   const f=input.files[0]; if(!f) return;
