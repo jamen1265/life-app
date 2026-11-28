@@ -120,7 +120,7 @@ input[type=date].field{min-height:48px}
 
 <script>
 const KEY = 'life-app-v1';
-const WICONS = {Lift:'🏋️',Run:'🏃',Walk:'🚶',Basketball:'🏀','Home workout':'🤸',Sports:'⚽',Other:'💪'};
+const WICONS = {'Push-ups / Pull-ups':'💪',Dumbbells:'🏋️','Full body':'🔥',Lift:'🏋️',Run:'🏃',Walk:'🚶',Basketball:'🏀','Home workout':'🤸',Sports:'⚽',Other:'💪'};
 const ICONS = {Rent:'🏠',Food:'🍔',Gas:'⛽',Car:'🚗',Shopping:'🛍️',Clothes:'👕',Subscriptions:'📱',Fun:'🎉',Bills:'💡',
   Gym:'💪','Saving / Investing':'📈',Business:'💼',Other:'•',Paycheck:'💵','Side hustle':'🔁',Gift:'🎁',
   Snacks:'🍫','Meal prep':'🥗','Ubers/Gas':'⛽','Car insurance':'🚗','Accident payment':'🚨','Dad (Sent)':'👨',Claude:'🤖',Shopify:'🛒',
@@ -135,7 +135,7 @@ const DEFAULT = {
   debts: [],
   workouts: [],
   weights: [],
-  fit: { goal: 4, types: ['Lift','Run','Walk','Basketball','Home workout','Sports','Other'] }
+  fit: { goal: 4, types: ['Run','Push-ups / Pull-ups','Dumbbells','Full body','Walk','Sports','Other'] }
 };
 const BUCKETS = [
   {k:'bills', name:'Bills & needs', icon:'🧾', goal:false},
@@ -154,7 +154,7 @@ const bucketOf = c => (S.plan.map && S.plan.map[c]) || DEFAULT_BUCKET[c] || 'spe
 const clone = o => JSON.parse(JSON.stringify(o));
 let S = load();
 function load(){
-  try{ const s = JSON.parse(localStorage.getItem(KEY)); if(s && Array.isArray(s.tx)){ const m=Object.assign(clone(DEFAULT), s); m.plan=Object.assign(clone(DEFAULT.plan), s.plan||{}); m.debts=Array.isArray(s.debts)?s.debts:[]; m.workouts=Array.isArray(s.workouts)?s.workouts:[]; m.weights=Array.isArray(s.weights)?s.weights:[]; m.fit=Object.assign(clone(DEFAULT.fit), s.fit||{}); return m; } }catch(e){}
+  try{ const s = JSON.parse(localStorage.getItem(KEY)); if(s && Array.isArray(s.tx)){ const m=Object.assign(clone(DEFAULT), s); m.plan=Object.assign(clone(DEFAULT.plan), s.plan||{}); m.debts=Array.isArray(s.debts)?s.debts:[]; m.workouts=Array.isArray(s.workouts)?s.workouts:[]; m.weights=Array.isArray(s.weights)?s.weights:[]; m.fit=Object.assign(clone(DEFAULT.fit), s.fit||{}); if(JSON.stringify(m.fit.types)===JSON.stringify(['Lift','Run','Walk','Basketball','Home workout','Sports','Other'])) m.fit.types=clone(DEFAULT.fit.types); return m; } }catch(e){}
   return clone(DEFAULT);
 }
 function save(){ localStorage.setItem(KEY, JSON.stringify(S)); }
@@ -349,7 +349,7 @@ function renderMore(){
       <input type="file" id="importFile" accept="application/json,.json" class="hidden" onchange="importData(this)"></div>
     <h2>Danger zone</h2>
     <div class="card"><button class="btn danger" onclick="resetAll()">Erase all data</button></div>
-    <div class="small muted" style="text-align:center;margin-top:20px">Life v2.0 · ${S.tx.length} entries · ${S.workouts.length} workouts</div>`;
+    <div class="small muted" style="text-align:center;margin-top:20px">Life v2.1 · ${S.tx.length} entries · ${S.workouts.length} workouts</div>`;
 }
 
 // ---- Fitness ----
