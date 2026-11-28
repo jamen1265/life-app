@@ -113,13 +113,14 @@ const ICONS = {Rent:'🏠',Food:'🍔',Gas:'⛽',Car:'🚗',Shopping:'🛍️',C
   Gym:'💪','Saving / Investing':'📈',Business:'💼',Other:'•',Paycheck:'💵','Side hustle':'🔁',Gift:'🎁',
   Snacks:'🍫','Meal prep':'🥗','Ubers/Gas':'⛽','Car insurance':'🚗','Accident payment':'🚨','Dad (Sent)':'👨',Claude:'🤖',Shopify:'🛒',
   'Savings (College)':'🎓','Savings (Emergency)':'🛟',Investment:'📈','Other expense':'•','W check 1':'💵','W check 2':'💵',
-  'Money from previous month':'↪️','Ma (Received)':'👩','Dad (Received)':'👨'};
+  'Money from previous month':'↪️','Debt payment':'🧾','From savings':'🛟','Cash App':'💸','Ma (Received)':'👩','Dad (Received)':'👨'};
 const DEFAULT = {
   tx: [],
   expenseCats: ['Food','Gas','Car','Shopping','Clothes','Subscriptions','Fun','Bills','Gym','Saving / Investing','Business','Other'],
   incomeCats: ['Paycheck','Side hustle','Gift','Other'],
   budgets: {},
-  plan: { pct: {bills:60, invest:15, save:10, spend:15}, map: {} }
+  plan: { pct: {bills:60, invest:15, save:10, spend:15}, map: {} },
+  debts: []
 };
 const BUCKETS = [
   {k:'bills', name:'Bills & needs', icon:'🧾', goal:false},
@@ -130,7 +131,7 @@ const BUCKETS = [
 const DEFAULT_BUCKET = {
   Rent:'bills', Bills:'bills', Gas:'bills', Car:'bills', Food:'bills', Gym:'bills', Business:'bills',
   'Meal prep':'bills', 'Ubers/Gas':'bills', 'Car insurance':'bills', 'Accident payment':'bills', 'Dad (Sent)':'bills',
-  Claude:'bills', Shopify:'bills',
+  Claude:'bills', Shopify:'bills', 'Debt payment':'bills',
   'Saving / Investing':'invest', Investment:'invest',
   'Savings (College)':'save', 'Savings (Emergency)':'save'
 };
@@ -138,7 +139,7 @@ const bucketOf = c => (S.plan.map && S.plan.map[c]) || DEFAULT_BUCKET[c] || 'spe
 const clone = o => JSON.parse(JSON.stringify(o));
 let S = load();
 function load(){
-  try{ const s = JSON.parse(localStorage.getItem(KEY)); if(s && Array.isArray(s.tx)){ const m=Object.assign(clone(DEFAULT), s); m.plan=Object.assign(clone(DEFAULT.plan), s.plan||{}); return m; } }catch(e){}
+  try{ const s = JSON.parse(localStorage.getItem(KEY)); if(s && Array.isArray(s.tx)){ const m=Object.assign(clone(DEFAULT), s); m.plan=Object.assign(clone(DEFAULT.plan), s.plan||{}); m.debts=Array.isArray(s.debts)?s.debts:[]; return m; } }catch(e){}
   return clone(DEFAULT);
 }
 function save(){ localStorage.setItem(KEY, JSON.stringify(S)); }
@@ -231,6 +232,7 @@ function renderHome(){
     <div class="card"><div class="stat-label">Left this month</div>
       <div class="big ${left<0?'bad':''}">${money(left)}</div>
       <div class="small muted">${money(income)} in · ${money(spent)} out</div></div>
+    ${oweHtml()}
     ${planHtml(tx.filter(t=>t.type==='income'&&t.category!=='From savings').reduce((a,t)=>a+t.amount,0), byCat)}
     ${allowance}
     <h2>Where it's going</h2>
@@ -272,8 +274,55 @@ function renderBudgets(){
     <div class="row"><input class="field" id="newCat" placeholder="New category" style="margin:0"><button class="btn" style="width:auto;padding:13px 18px" onclick="addCat()">Add</button></div>`;
 }
 
+// ---- Debts ----
+const activeDebts = () => S.debts.filter(d=>d.amount>0.004);
+function debtRow(d){
+  const total=d.amount+d.paid, pct=total?d.paid/total:0;
+  return `<div class="cat"><div class="row"><span>${esc(d.name)}</span><span><b>${money(d.amount)}</b></span></div>
+    <div class="bar"><i style="width:${pct*100}%;background:var(--good)"></i></div>
+    <div class="row small muted" style="margin-top:6px"><span>${d.paid?money(d.paid)+' paid off':'Nothing paid yet'}</span>
+    <button class="chip" style="padding:5px 12px" onclick="payDebt('${d.id}')">Pay</button></div></div>`;
+}
+function oweHtml(){
+  const a=activeDebts(); if(!a.length) return '';
+  const tot=a.reduce((x,d)=>x+d.amount,0);
+  return `<h2>What I owe · ${money(tot)}</h2><div class="card">${a.map(debtRow).join('')}</div>`;
+}
+const askMoney = (q, def='') => { const r=prompt(q, def); if(r===null) return null; const n=Math.round(parseFloat(r.replace(/[$,]/g,''))*100)/100; return n>0?n:NaN; };
+function payDebt(id){
+  const d=S.debts.find(x=>x.id===id); if(!d) return;
+  const n=askMoney(`How much did you pay toward ${d.name}? (you owe ${money(d.amount)})`, d.amount.toFixed(2));
+  if(n===null) return; if(isNaN(n)) return toast('Enter an amount');
+  const amt=Math.min(n,d.amount);
+  d.amount=Math.round((d.amount-amt)*100)/100; d.paid=Math.round((d.paid+amt)*100)/100;
+  if(!S.expenseCats.includes('Debt payment')) S.expenseCats.splice(S.expenseCats.length-1,0,'Debt payment');
+  S.tx.push({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),created:Date.now(),type:'expense',amount:amt,category:'Debt payment',note:'Paid '+d.name,date:todayStr()});
+  save(); render(); toast(d.amount>0?`${money(d.amount)} left on ${d.name}`:`${d.name} paid off 🎉`, 3000);
+}
+function addDebt(){
+  const name=(prompt('Who or what do you owe? (e.g. Dad, Cash App Borrow)')||'').trim(); if(!name) return;
+  const n=askMoney(`How much do you owe ${name} right now?`); if(n===null) return; if(isNaN(n)) return toast('Enter an amount');
+  S.debts.push({id:'d'+Date.now().toString(36),name,amount:n,paid:0}); save(); render(); toast('Added');
+}
+function editDebt(id){
+  const d=S.debts.find(x=>x.id===id); if(!d) return;
+  const n=askMoney(`Update what you owe ${d.name} (e.g. if fees were added). Current: ${money(d.amount)}`, d.amount.toFixed(2));
+  if(n===null) return; if(isNaN(n)) return toast('Enter an amount');
+  d.amount=n; save(); render(); toast('Updated');
+}
+function deleteDebt(id){
+  const d=S.debts.find(x=>x.id===id); if(!d||!confirm(`Remove ${d.name} from your list? Past payments stay in History.`)) return;
+  S.debts=S.debts.filter(x=>x!==d); save(); render();
+}
+
 function renderMore(){
+  const debtList = S.debts.map(d=>`<div class="budget-row"><span><div>${esc(d.name)}</div>
+      <div class="small ${d.amount>0.004?'muted':'good'}">${d.amount>0.004?money(d.amount)+' left':'Paid off ✓'}</div></span>
+      <button class="chip" onclick="editDebt('${d.id}')">Edit</button><button class="x" onclick="deleteDebt('${d.id}')">×</button></div>`).join('');
   return `<h1>More</h1>
+    <h2>What I owe</h2>
+    <div class="card">${debtList || '<div class="small muted">Nothing here. Add anyone you owe money to.</div>'}
+      <button class="btn ghost" style="margin-top:12px" onclick="addDebt()">+ Add debt</button></div>
     <h2>Backup</h2>
     <div class="card"><div class="small muted" style="margin-bottom:12px">Your data only lives on this phone. Export a backup every couple weeks and save it to Files or iCloud.</div>
       <button class="btn" onclick="exportData()">Export backup</button>
@@ -283,7 +332,7 @@ function renderMore(){
       <input type="file" id="importFile" accept="application/json,.json" class="hidden" onchange="importData(this)"></div>
     <h2>Danger zone</h2>
     <div class="card"><button class="btn danger" onclick="resetAll()">Erase all data</button></div>
-    <div class="small muted" style="text-align:center;margin-top:20px">Life v1.2 · ${S.tx.length} entries</div>`;
+    <div class="small muted" style="text-align:center;margin-top:20px">Life v1.4 · ${S.tx.length} entries</div>`;
 }
 
 function render(){
