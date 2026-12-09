@@ -82,6 +82,19 @@ input[type=date].field{min-height:48px}
   padding:10px 16px;border-radius:99px;font-weight:600;font-size:14px;z-index:30;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
 .hidden{display:none!important}
+.askbtn{background:var(--card);border:1px solid var(--line);color:var(--text);border-radius:99px;padding:8px 14px;font-size:14px;font-weight:600}
+.h1row{display:flex;align-items:center;justify-content:space-between}
+.chat{display:flex;flex-direction:column;gap:10px;padding-bottom:150px}
+.bub{max-width:88%;padding:11px 14px;border-radius:18px;line-height:1.45;font-size:15px;word-wrap:break-word}
+.bub.me{align-self:flex-end;background:var(--accent);color:var(--accent-ink);border-bottom-right-radius:6px}
+.bub.ai{align-self:flex-start;background:var(--card);border-bottom-left-radius:6px}
+.bub.ai ul{margin:6px 0;padding-left:20px}
+.bub .cost{font-size:11px;color:var(--muted);margin-top:6px}
+.askbar{position:fixed;left:0;right:0;bottom:calc(70px + env(safe-area-inset-bottom));padding:10px 16px;background:var(--bg);z-index:9;max-width:560px;margin:0 auto;display:flex;gap:8px}
+.askbar textarea{flex:1;background:var(--card);border:1px solid var(--line);color:var(--text);border-radius:18px;padding:11px 14px;font:inherit;font-size:16px;resize:none;height:46px;max-height:120px;outline:none}
+.askbar button{width:46px;height:46px;border-radius:50%;border:0;background:var(--accent);color:var(--accent-ink);font-size:20px;font-weight:700;flex:none}
+.askbar button:disabled{opacity:.4}
+.sugg{display:flex;flex-wrap:wrap;gap:8px}
 </style>
 </head>
 <body>
@@ -244,7 +257,7 @@ function renderHome(){
 
   const recent = [...tx].sort((a,b)=>b.date.localeCompare(a.date)||b.created-a.created).slice(0,5);
 
-  return `<h1>Money</h1>${monthNav()}
+  return `<div class="h1row"><h1>Money</h1><button class="askbtn" onclick="openAsk()">💬 Ask AI</button></div>${monthNav()}
     <div class="card"><div class="stat-label">Left this month</div>
       <div class="big ${left<0?'bad':''}">${money(left)}</div>
       <div class="small muted">${money(income)} in · ${money(spent)} out</div></div>
@@ -337,6 +350,7 @@ function renderMore(){
       <button class="chip" onclick="editDebt('${d.id}')">Edit</button><button class="x" onclick="deleteDebt('${d.id}')">×</button></div>`).join('');
   return `<h1>More</h1>
     <button class="btn ghost" onclick="tab='budgets';render();window.scrollTo(0,0)">📊 Budgets & paycheck plan</button>
+    <button class="btn ghost" onclick="openAsk()">💬 Ask AI</button>
     <h2>What I owe</h2>
     <div class="card">${debtList || '<div class="small muted">Nothing here. Add anyone you owe money to.</div>'}
       <button class="btn ghost" style="margin-top:12px" onclick="addDebt()">+ Add debt</button></div>
@@ -349,7 +363,7 @@ function renderMore(){
       <input type="file" id="importFile" accept="application/json,.json" class="hidden" onchange="importData(this)"></div>
     <h2>Danger zone</h2>
     <div class="card"><button class="btn danger" onclick="resetAll()">Erase all data</button></div>
-    <div class="small muted" style="text-align:center;margin-top:20px">Life v2.1 · ${S.tx.length} entries · ${S.workouts.length} workouts</div>`;
+    <div class="small muted" style="text-align:center;margin-top:20px">Life v2.2 · ${S.tx.length} entries · ${S.workouts.length} workouts</div>`;
 }
 
 // ---- Fitness ----
@@ -401,7 +415,7 @@ function renderFitness(){
     <div class="info"><div>${esc(w.note||w.type)}</div><div class="small muted">${esc(w.type)} · ${parseD(w.date).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})}</div></div>
     <div class="amt">${w.minutes?w.minutes+' min':''}</div></div>`;
 
-  return `<h1>Fitness</h1>
+  return `<div class="h1row"><h1>Fitness</h1><button class="askbtn" onclick="openAsk()">💬 Ask AI</button></div>
     <div class="card"><div class="row"><div><div class="stat-label">This week</div><div class="big">${done}<span class="muted" style="font-size:22px"> / ${goal}</span></div></div>
       <div style="text-align:right"><div class="stat-label">Streak</div><div class="stat-val">${streak?'🔥 '+streak+' wk':'—'}</div></div></div>
       <div style="display:flex;margin:14px 0 12px">${dots}</div>
@@ -457,10 +471,158 @@ $('#saveW').onclick=()=>{
 };
 $('#delW').onclick=()=>{ if(!wEditing||!confirm('Delete this workout?')) return; S.workouts=S.workouts.filter(w=>w!==wEditing); save(); closeSheet(); render(); toast('Deleted'); };
 
+// ---- Ask AI ----
+const AI_KEY='life-app-ai';      // stored separately so it never ends up in a backup file
+const SDK_URL='https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@1.13.0/+esm';
+const AI_MODELS={
+  'claude-opus-5-5':{name:'Claude Opus 5.5 (smartest)', inP:4, outP:20},
+  'claude-haiku-5-5':{name:'Claude Haiku 5.5 (cheapest)', inP:0.10, outP:0.50}
+};
+function aiLoad(){ const d={key:'',model:'claude-opus-5-5',spent:0}; try{ return Object.assign(d, JSON.parse(localStorage.getItem(AI_KEY))||{}); }catch(e){ return d; } }
+function aiSave(a){ try{ localStorage.setItem(AI_KEY, JSON.stringify(a)); }catch(e){} }
+let AI=aiLoad();
+let chat={msgs:[], context:null, busy:false, showSettings:false};
+function openAsk(){ tab='ask'; render(); window.scrollTo(0,document.body.scrollHeight); }
+
+function buildContext(){
+  const today=todayStr(); const cut=new Date(); cut.setDate(cut.getDate()-120); const c=dstr(cut);
+  const L=[];
+  L.push(`Today: ${today} (${new Date().toLocaleDateString('en-US',{weekday:'long'})})`);
+  const P=S.plan.pct;
+  L.push(`\n## Paycheck plan\n${P.bills}% bills & needs / ${P.invest}% invest / ${P.save}% save / ${P.spend}% spend. Plan income excludes the "From savings" category (money pulled back out of savings). "Money from previous month" is a carried-over balance.`);
+  L.push('\n## Expense categories (bucket, monthly limit)');
+  S.expenseCats.forEach(x=>L.push(`- ${x}: ${bucketOf(x)}, ${S.budgets[x]?'$'+S.budgets[x]:'no limit'}`));
+  L.push('\n## Debts (what he owes right now)');
+  if(S.debts.length) S.debts.forEach(d=>L.push(`- ${d.name}: $${d.amount.toFixed(2)} left, $${d.paid.toFixed(2)} paid so far`)); else L.push('- none');
+  const months={};
+  S.tx.forEach(t=>{ const m=t.date.slice(0,7); months[m]=months[m]||{in:0,out:0,cats:{}};
+    if(t.type==='income') months[m].in+=t.amount; else { months[m].out+=t.amount; months[m].cats[t.category]=(months[m].cats[t.category]||0)+t.amount; } });
+  L.push('\n## Monthly totals');
+  Object.keys(months).sort().forEach(m=>{ const o=months[m];
+    L.push(`- ${m}: in $${o.in.toFixed(2)}, out $${o.out.toFixed(2)}; by category: `+Object.entries(o.cats).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${k} $${v.toFixed(2)}`).join(', ')); });
+  L.push(`\n## Transactions since ${c} (date | type | category | amount | note)`);
+  S.tx.filter(t=>t.date>=c).sort((a,b)=>a.date.localeCompare(b.date))
+    .forEach(t=>L.push(`${t.date} | ${t.type} | ${t.category} | ${t.amount.toFixed(2)} | ${(t.note||'').replace(/\s+/g,' ')}`));
+  L.push(`\n## Fitness\nWeekly goal: ${S.fit.goal} workout days. Current weekly streak: ${weekStreak()} weeks. Workouts this week: ${daysInWeek(weekStart(new Date()))}.`);
+  L.push(`Workouts since ${c} (date | type | minutes | note):`);
+  const ws=S.workouts.filter(w=>w.date>=c).sort((a,b)=>a.date.localeCompare(b.date));
+  if(ws.length) ws.forEach(w=>L.push(`${w.date} | ${w.type} | ${w.minutes||'?'} | ${(w.note||'').replace(/\s+/g,' ')}`)); else L.push('none logged');
+  const wt=[...S.weights].sort((a,b)=>a.date.localeCompare(b.date));
+  L.push('Weigh-ins: '+(wt.length?wt.map(w=>`${w.date} ${w.lbs} lb`).join(', '):'none'));
+  return L.join('\n');
+}
+
+const AI_SYSTEM=`You're the assistant inside "Life", a personal app an 18-year-old uses to track his money (paychecks, spending, budgets, debts) and his workouts. He's ambitious, wants to build real wealth and stay disciplined, and talks casually.
+
+Answer his questions using the data below. Talk like a sharp older brother or mentor: direct, honest, casual, no corporate tone. Keep answers short by default, a few sentences or a tight list. Go longer only when he asks for a breakdown.
+
+Do the math carefully from the data and show the key numbers. If the data doesn't cover something, say so plainly instead of guessing. Point out when he's overspending or drifting from his plan, without lecturing. General money and fitness guidance is fine; no specific stock picks or medical advice.
+
+His data is a snapshot from his phone, taken when this chat started.`;
+
+function mdLite(t){
+  const h=esc(t).replace(/\*\*(.+?)\*\*/g,'<b>$1</b>');
+  const out=[]; let inList=false;
+  for(const ln of h.split('\n')){
+    const m=ln.match(/^\s*[-•*]\s+(.*)/) || ln.match(/^\s*\d+[.)]\s+(.*)/);
+    if(m){ if(!inList){ out.push('<ul>'); inList=true; } out.push('<li>'+m[1]+'</li>'); }
+    else { if(inList){ out.push('</ul>'); inList=false; } out.push(ln.replace(/^#+\s*/,'')+'<br>'); }
+  }
+  if(inList) out.push('</ul>');
+  return out.join('').replace(/(<br>)+$/,'');
+}
+function costOf(u, model){
+  const p=AI_MODELS[model]||AI_MODELS['claude-opus-5-5'];
+  const inTok=(u.input_tokens||0)+(u.cache_creation_input_tokens||0)*1.25+(u.cache_read_input_tokens||0)*0.1;
+  return (inTok*p.inP + (u.output_tokens||0)*p.outP)/1e6;
+}
+
+function renderAsk(){
+  const settings = chat.showSettings || !AI.key;
+  const opts=Object.entries(AI_MODELS).map(([k,v])=>`<option value="${k}" ${AI.model===k?'selected':''}>${v.name}</option>`).join('');
+  const settingsHtml=`<div class="card">
+      <div class="stat-label" style="margin-bottom:8px">AI settings</div>
+      <input class="field" id="aiKey" type="password" autocomplete="off" placeholder="Paste your Anthropic API key (sk-ant-...)" value="${esc(AI.key)}">
+      <select class="field" id="aiModel">${opts}</select>
+      <div class="small muted" style="margin-bottom:10px">Your key stays on this phone and is never included in backups. Each question sends your money and workout data to Anthropic so Claude can answer. Spent so far: about ${money(AI.spent||0)}.</div>
+      <button class="btn" onclick="saveAiSettings()">Save</button></div>`;
+  const sugg=['Where did most of my money go this month?','Am I on track with my paycheck plan?','How much can I spend per day until payday?','When will I have my debts paid off?','How consistent have my workouts been?'];
+  const bubbles=chat.msgs.map((m,i)=> m.role==='user'
+      ? `<div class="bub me">${esc(m.text)}</div>`
+      : `<div class="bub ai" id="aib${i}">${m.text?mdLite(m.text):'<span class="muted">Thinking…</span>'}${m.cost!=null?`<div class="cost">≈ ${m.cost<0.01?'under 1¢':money(m.cost)}</div>`:''}</div>`).join('');
+  return `<div class="h1row"><h1>Ask AI</h1><span>
+      ${chat.msgs.length?'<button class="askbtn" onclick="newChat()">New chat</button>':''}
+      <button class="askbtn" aria-label="AI settings" onclick="chat.showSettings=!chat.showSettings;render()">⚙️</button></span></div>
+    ${settings?settingsHtml:''}
+    <div class="chat" id="chatbox">
+      ${chat.msgs.length?bubbles:`<div class="small muted" style="margin:6px 0 10px">Ask anything about your spending, budget, debts, or workouts. Try:</div>
+        <div class="sugg">${sugg.map(q=>`<button class="chip" onclick="askQ(this.textContent)">${esc(q)}</button>`).join('')}</div>`}
+    </div>
+    <div class="askbar"><textarea id="askIn" rows="1" placeholder="Ask about your money or workouts…"></textarea>
+      <button id="askGo" aria-label="Send" onclick="askQ($('#askIn').value)" ${chat.busy?'disabled':''}>↑</button></div>`;
+}
+function saveAiSettings(){
+  AI.key=$('#aiKey').value.trim(); AI.model=$('#aiModel').value; aiSave(AI);
+  chat.showSettings=false; render(); toast(AI.key?'Saved':'Key removed');
+}
+function newChat(){ if(chat.busy) return; chat={msgs:[],context:null,busy:false,showSettings:false}; render(); }
+
+async function askQ(q){
+  q=(q||'').trim(); if(!q||chat.busy) return;
+  if(!AI.key){ chat.showSettings=true; render(); return toast('Add your API key first'); }
+  if(!navigator.onLine) return toast("You're offline");
+  if(!chat.context) chat.context=buildContext();   // one snapshot per chat, so follow-ups reuse the cache
+  chat.msgs.push({role:'user',text:q});
+  const ai={role:'assistant',text:'',cost:null}; chat.msgs.push(ai);
+  const idx=chat.msgs.length-1;
+  chat.busy=true; render(); window.scrollTo(0,document.body.scrollHeight);
+  const paint=()=>{ const el=document.getElementById('aib'+idx); if(el) el.innerHTML=ai.text?mdLite(ai.text):'<span class="muted">Thinking…</span>'; window.scrollTo(0,document.body.scrollHeight); };
+  try{
+    const {default: Anthropic} = await import(SDK_URL);
+    const client=new Anthropic({apiKey: AI.key, dangerouslyAllowBrowser: true});
+    const history=chat.msgs.slice(0,-1).filter(m=>m.text&&!m.err).map(m=>({role:m.role, content:m.text}));
+    const req={
+      model: AI.model,
+      max_tokens: 64000,
+      output_config: {effort: 'medium'},
+      system: [
+        {type:'text', text: AI_SYSTEM},
+        {type:'text', text: '# His data\n'+chat.context, cache_control:{type:'ephemeral'}}
+      ],
+      messages: history
+    };
+    // If Opus declines on a safety false positive, the API retries on a fallback model in the same call.
+    if(AI.model==='claude-opus-5-5'){ req.betas=['server-side-fallback-2026-07-01']; req.fallbacks='default'; }
+    const stream=client.beta.messages.stream(req);
+    stream.on('text', d=>{ ai.text+=d; paint(); });
+    const msg=await stream.finalMessage();
+    if(msg.stop_reason==='refusal' && !ai.text) ai.text="I can't help with that one. Try asking it a different way.";
+    else if(msg.stop_reason==='max_tokens') ai.text+='\n\n(Answer got cut off.)';
+    ai.cost=costOf(msg.usage||{}, AI.model);
+    AI.spent=(AI.spent||0)+ai.cost; aiSave(AI);
+  }catch(e){
+    const st=e&&e.status, em=String((e&&e.message)||e);
+    const m = st===401 ? 'Your API key was rejected. Check it in ⚙️ settings.'
+      : st===400 && /credit/i.test(em) ? 'Your Anthropic account is out of credits. Add some in the Claude Console.'
+      : st===429 ? 'Too many requests right now. Wait a minute and try again.'
+      : (st===529||st===503) ? 'Claude is overloaded right now. Try again in a bit.'
+      : !st ? "Couldn't reach the AI. Check your connection and try again."
+      : 'Something went wrong: '+em;
+    ai.text=(ai.text?ai.text+'\n\n':'')+'⚠️ '+m;
+    ai.err=true; chat.msgs[idx-1].err=true;   // keep failed turns out of the next request
+  }
+  chat.busy=false; render(); window.scrollTo(0,document.body.scrollHeight);
+}
+
 function render(){
   const v = $('#view');
-  v.innerHTML = {home:renderHome,history:renderHistory,budgets:renderBudgets,more:renderMore,fitness:renderFitness}[tab]();
+  v.innerHTML = {home:renderHome,history:renderHistory,budgets:renderBudgets,more:renderMore,fitness:renderFitness,ask:renderAsk}[tab]();
   document.querySelectorAll('nav [data-tab]').forEach(b=>b.classList.toggle('on', b.dataset.tab===(tab==='budgets'?'more':tab)));
+  if(tab==='ask'){
+    const ta=$('#askIn');
+    ta.addEventListener('keydown',e=>{ if(e.key==='Enter'&&!e.shiftKey){ e.preventDefault(); askQ(ta.value); } });
+    ta.addEventListener('input',()=>{ ta.style.height='46px'; ta.style.height=Math.min(120,ta.scrollHeight)+'px'; });
+  }
   if(tab==='budgets'){
     v.querySelectorAll('input[data-cat]').forEach(inp=>inp.addEventListener('input',()=>{
       const n = parseFloat(inp.value.replace(/[$,]/g,''));
